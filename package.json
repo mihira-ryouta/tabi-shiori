@@ -8,7 +8,7 @@
     "start": "next start",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
-    "test": "node scripts/verify-auth.mjs && node scripts/verify-groups.mjs && node scripts/verify-chat.mjs && node scripts/verify-realtime.mjs && node scripts/verify-decisions.mjs && node scripts/verify-responses.mjs && node scripts/verify-facilitation.mjs && node scripts/verify-e2e-personas.mjs && node scripts/verify-shiori-map.mjs && node scripts/verify-membership.mjs && node scripts/verify-friends.mjs && node scripts/verify-transport.mjs && node scripts/verify-chat-images.mjs"
+    "test": "node scripts/verify-auth.mjs && node scripts/verify-groups.mjs && node scripts/verify-chat.mjs && node scripts/verify-realtime.mjs && node scripts/verify-decisions.mjs && node scripts/verify-responses.mjs && node scripts/verify-facilitation.mjs && node scripts/verify-e2e-personas.mjs && node scripts/verify-shiori-map.mjs && node scripts/verify-membership.mjs && node scripts/verify-friends.mjs && node scripts/verify-transport.mjs && node scripts/verify-chat-images.mjs && node scripts/verify-member-tasks.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.110.0",

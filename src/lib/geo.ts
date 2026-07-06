@@ -332,9 +332,17 @@ export async function nearestStationTo(
 export async function transitMinutes(
   from: { lat: number; lng: number },
   to: { lat: number; lng: number },
+  departureAt?: Date,
 ): Promise<number | null> {
   const key = serverKey();
   if (!key) return null;
+  // TRANSIT needs a departure time to return routes. Prefer the group's actual
+  // decided trip date/time (so results reflect real timetables for that day);
+  // fall back to "a bit from now" when there's no decided date yet. The API
+  // rejects times in the past, so clamp forward if a stale date slipped through.
+  const now = Date.now();
+  const soon = new Date(now + 5 * 60 * 1000);
+  const departureTime = departureAt && departureAt.getTime() > now ? departureAt : soon;
   try {
     const res = await fetch(
       "https://routes.googleapis.com/directions/v2:computeRoutes",
@@ -349,8 +357,7 @@ export async function transitMinutes(
           origin: { location: { latLng: { latitude: from.lat, longitude: from.lng } } },
           destination: { location: { latLng: { latitude: to.lat, longitude: to.lng } } },
           travelMode: "TRANSIT",
-          // TRANSIT needs a departure time to return routes; use a bit ahead.
-          departureTime: new Date(Date.now() + 5 * 60 * 1000).toISOString(),
+          departureTime: departureTime.toISOString(),
           languageCode: "ja",
           regionCode: "JP",
         }),
@@ -375,8 +382,11 @@ export async function transitMinutes(
 export async function accessMinutes(
   from: { lat: number; lng: number },
   to: { lat: number; lng: number },
+  departureAt?: Date,
 ): Promise<number | null> {
-  return (await transitMinutes(from, to)) ?? (await drivingMinutes(from, to));
+  return (
+    (await transitMinutes(from, to, departureAt)) ?? (await drivingMinutes(from, to))
+  );
 }
 
 /**

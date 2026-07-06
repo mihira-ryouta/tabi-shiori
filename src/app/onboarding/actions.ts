@@ -16,12 +16,14 @@ export async function saveOnboarding(formData: FormData) {
   const age_band = String(formData.get("age_band") ?? "").trim();
   const nearest_station = String(formData.get("nearest_station") ?? "").trim();
   const considerations = String(formData.get("considerations") ?? "").trim();
+  const departure_pref = String(formData.get("departure_pref") ?? "").trim();
   if (!display_name || !age_band) redirect("/onboarding");
 
   const patch: Record<string, unknown> = {
     display_name,
     age_band,
     considerations: considerations || null,
+    departure_pref: departure_pref || null,
   };
 
   const { data: current } = await supabase
@@ -49,7 +51,15 @@ export async function saveOnboarding(formData: FormData) {
     patch.nearest_station_lng = pickedLng;
   }
 
-  await supabase.from("profiles").update(patch).eq("id", user.id);
+  // Upsert (not update): the auth trigger normally creates the profiles row,
+  // but if it's missing for any reason, a plain update() silently affects 0
+  // rows and the nickname never gets saved.
+  const { error } = await supabase
+    .from("profiles")
+    .upsert({ id: user.id, ...patch });
+  if (error) {
+    redirect("/onboarding?error=" + encodeURIComponent(error.message));
+  }
 
   revalidatePath("/", "layout");
   redirect("/groups");

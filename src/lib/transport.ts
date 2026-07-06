@@ -104,6 +104,7 @@ export async function planTrain(
   members: PlanMember[],
   mentioned: StationInfo[],
   destination?: Coord | null,
+  departureAt?: Date | null,
 ): Promise<TrainPlan | null> {
   if (members.length === 0) return null;
   const c = centroid(members);
@@ -141,7 +142,7 @@ export async function planTrain(
   const legs = await Promise.all(
     members.map(async (m) => ({
       label: m.name,
-      minutes: await accessMinutes(m, best),
+      minutes: await accessMinutes(m, best, departureAt ?? undefined),
     })),
   );
 

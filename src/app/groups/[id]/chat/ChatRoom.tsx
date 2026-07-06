@@ -6,6 +6,7 @@ import { createClient } from "@/lib/supabase/client";
 import { onChatMessage, onChatImage } from "../chat-actions";
 import DecisionWidget from "../DecisionWidget";
 import PlaceInfoCard from "./PlaceInfoCard";
+import MyTasksBar from "./MyTasksBar";
 import type { PlaceCard } from "@/lib/shiori-ai";
 
 export type ChatMessage = {
@@ -251,6 +252,8 @@ export default function ChatRoom({
         )}
         <div ref={bottomRef} />
       </div>
+
+      <MyTasksBar groupId={groupId} meId={meId} />
 
       {uploadError ? (
         <p className="bg-red-50 px-3 py-1.5 text-center text-[12px] text-red-600">

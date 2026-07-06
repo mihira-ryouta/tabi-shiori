@@ -16,12 +16,14 @@ export async function updateProfile(formData: FormData) {
   const age_band = String(formData.get("age_band") ?? "").trim();
   const considerations = String(formData.get("considerations") ?? "").trim();
   const nearest_station = String(formData.get("nearest_station") ?? "").trim();
+  const departure_pref = String(formData.get("departure_pref") ?? "").trim();
 
   const patch: Record<string, unknown> = {
     display_name,
     age_band: age_band || null,
     considerations: considerations || null,
     has_car: formData.get("has_car") === "on",
+    departure_pref: departure_pref || null,
   };
 
   // Nearest station: prefer coordinates picked from the autocomplete; otherwise

@@ -5,6 +5,11 @@ import OnboardingChat from "./OnboardingChat";
 import StationPicker from "@/components/StationPicker";
 
 const AGE_BANDS = ["10代", "20代", "30代", "40代", "50代", "60代以上"];
+const DEPARTURE_PREFS = [
+  { value: "early", label: "早めに出発したい" },
+  { value: "", label: "こだわらない" },
+  { value: "late", label: "ゆっくりめでOK" },
+];
 
 export default async function OnboardingPage({
   searchParams,
@@ -20,7 +25,7 @@ export default async function OnboardingPage({
 
   const { data: profile } = await supabase
     .from("profiles")
-    .select("display_name, age_band, nearest_station")
+    .select("display_name, age_band, nearest_station, departure_pref")
     .eq("id", user.id)
     .single();
 
@@ -104,6 +109,31 @@ export default async function OnboardingPage({
                 defaultName={profile?.nearest_station ?? ""}
                 className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-base outline-none focus:border-[#06C755]"
               />
+            </div>
+          </div>
+
+          <div>
+            <label className="text-sm font-bold text-slate-700">
+              集合時間の希望
+              <span className="ml-1 text-xs font-normal text-slate-400">
+                （任意・集合時間の提案に使います）
+              </span>
+            </label>
+            <div className="mt-2 grid grid-cols-3 gap-2">
+              {DEPARTURE_PREFS.map((p) => (
+                <label key={p.value} className="cursor-pointer">
+                  <input
+                    type="radio"
+                    name="departure_pref"
+                    value={p.value}
+                    defaultChecked={(profile?.departure_pref ?? "") === p.value}
+                    className="peer sr-only"
+                  />
+                  <span className="block rounded-xl bg-white px-2 py-3 text-center text-xs text-slate-600 ring-1 ring-slate-200 peer-checked:bg-[#06C755] peer-checked:text-white peer-checked:ring-[#06C755]">
+                    {p.label}
+                  </span>
+                </label>
+              ))}
             </div>
           </div>
 

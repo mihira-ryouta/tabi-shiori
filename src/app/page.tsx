@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import BottomNav from "@/components/BottomNav";
 import AppHeader from "@/components/AppHeader";
+import HomeTaskList, { type HomeTask } from "./HomeTaskList";
 
 export default async function Home() {
   const supabase = await createClient();
@@ -24,6 +25,32 @@ export default async function Home() {
     .from("trip_groups")
     .select("id")
     .limit(1);
+
+  // This member's own not-yet-done tasks across all their trips, soonest first.
+  const { data: taskRows } = await supabase
+    .from("member_tasks")
+    .select("id, group_id, title, due_date, trip_groups(name)")
+    .eq("user_id", user.id)
+    .eq("done", false)
+    .order("due_date", { ascending: true, nullsFirst: false })
+    .order("created_at", { ascending: true });
+  type TaskRow = {
+    id: string;
+    group_id: string;
+    title: string;
+    due_date: string | null;
+    trip_groups: { name: string } | { name: string }[] | null;
+  };
+  const myTasks: HomeTask[] = ((taskRows ?? []) as TaskRow[]).map((t) => {
+    const tg = Array.isArray(t.trip_groups) ? t.trip_groups[0] : t.trip_groups;
+    return {
+      id: t.id,
+      group_id: t.group_id,
+      title: t.title,
+      due_date: t.due_date,
+      group_name: tg?.name ?? "旅行",
+    };
+  });
 
   return (
     <div className="mx-auto min-h-screen max-w-md bg-[#f7f8fa] pb-20">
@@ -48,6 +75,8 @@ export default async function Home() {
             </div>
           </div>
         </div>
+
+        <HomeTaskList initial={myTasks} />
 
         <div className="mt-4 grid grid-cols-1 gap-3">
           <Link

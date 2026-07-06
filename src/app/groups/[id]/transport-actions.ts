@@ -94,6 +94,42 @@ async function destinationCoord(
   return null;
 }
 
+// Representative clock time for each calendar slot (see CalendarPoll's slots).
+const SLOT_HOUR: Record<string, number> = { am: 9, pm: 13, night: 18, allday: 9 };
+
+/**
+ * The group's actual decided trip date/time, so transit-time estimates use
+ * real timetables for that day instead of "whenever this happens to run".
+ * Null if no date has been decided yet (accessMinutes then falls back to
+ * "soon" as before).
+ */
+async function decidedDepartureAt(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  groupId: string,
+): Promise<Date | null> {
+  const { data: items } = await supabase
+    .from("decision_items")
+    .select("chosen_option_id")
+    .eq("group_id", groupId)
+    .eq("type", "date")
+    .eq("status", "decided");
+  const chosen = (items ?? []).find((i) => i.chosen_option_id)?.chosen_option_id;
+  if (!chosen) return null;
+
+  const { data: o } = await supabase
+    .from("item_options")
+    .select("meta")
+    .eq("id", chosen)
+    .single();
+  const meta = (o?.meta ?? {}) as { date?: string; slot?: string };
+  if (!meta.date) return null;
+
+  const [y, m, d] = meta.date.split("-").map(Number);
+  if (!y || !m || !d) return null;
+  const hour = SLOT_HOUR[meta.slot ?? "allday"] ?? 9;
+  return new Date(y, m - 1, d, hour, 0, 0);
+}
+
 /** Choose transport mode and (re)compute the plan. */
 export async function setTransport(formData: FormData) {
   const groupId = String(formData.get("group_id") ?? "");
@@ -113,7 +149,13 @@ export async function setTransport(formData: FormData) {
   let plan = null;
   if (mode === "train") {
     const dest = await destinationCoord(supabase, groupId);
-    plan = await planTrain(members, await mentionedStations(supabase, groupId), dest);
+    const departureAt = await decidedDepartureAt(supabase, groupId);
+    plan = await planTrain(
+      members,
+      await mentionedStations(supabase, groupId),
+      dest,
+      departureAt,
+    );
   } else if (mode === "car") {
     const dest = await destinationCoord(supabase, groupId);
     plan = await planCar(
@@ -135,6 +177,29 @@ export async function setTransport(formData: FormData) {
     },
     { onConflict: "group_id" },
   );
+
+  // Getting a car is something one specific person has to arrange — surface
+  // it as a personal task automatically instead of only as plan text.
+  if (mode === "car") {
+    const assignee = carSource === "owned" && carOwner ? carOwner : user.id;
+    const title = carSource === "rental" ? "レンタカーを予約する" : "車を出す準備をする";
+    const { data: existing } = await supabase
+      .from("member_tasks")
+      .select("id")
+      .eq("group_id", groupId)
+      .eq("source", "auto")
+      .eq("title", title)
+      .maybeSingle();
+    if (!existing) {
+      await supabase.from("member_tasks").insert({
+        group_id: groupId,
+        user_id: assignee,
+        created_by: user.id,
+        title,
+        source: "auto",
+      });
+    }
+  }
 
   revalidatePath(`/groups/${groupId}`);
 }

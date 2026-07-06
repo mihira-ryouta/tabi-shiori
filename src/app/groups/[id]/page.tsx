@@ -8,6 +8,7 @@ import MapView, { type MapPoint } from "@/components/MapView";
 import { proposeMeetingStation } from "@/lib/geo";
 import TransportPlanner from "./TransportPlanner";
 import type { TransportPlan } from "@/lib/transport";
+import TaskManager from "./TaskManager";
 
 const TYPE_EMOJI: Record<string, string> = {
   place: "📍",
@@ -80,6 +81,18 @@ export default async function GroupDetailPage({
     stationMembers.length >= 2
       ? await proposeMeetingStation(stationMembers)
       : null;
+
+  // Personal tasks/持ち物 (who's bringing/arranging what for this trip).
+  const { data: tasks } = await supabase
+    .from("member_tasks")
+    .select("id, user_id, title, done, due_date")
+    .eq("group_id", id)
+    .order("due_date", { ascending: true, nullsFirst: false })
+    .order("created_at", { ascending: true });
+  const taskMembers = (profiles ?? []).map((p) => ({
+    id: p.id,
+    name: p.display_name || "メンバー",
+  }));
 
   // AI-inferred preferences per member (learned from the chat).
   const { data: prefs } = await supabase
@@ -300,6 +313,15 @@ export default async function GroupDetailPage({
             })}
           </ul>
         </div>
+
+        {/* Personal tasks/持ち物 — who's bringing or arranging what */}
+        {taskMembers.length > 0 ? (
+          <TaskManager
+            groupId={group.id}
+            members={taskMembers}
+            initialTasks={tasks ?? []}
+          />
+        ) : null}
 
         {/* Transport — mode + computed station / car pickup route */}
         <TransportPlanner

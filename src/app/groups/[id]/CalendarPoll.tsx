@@ -17,6 +17,8 @@ const DETAIL_SLOTS = [
   { key: "pm", label: "午後" },
   { key: "night", label: "夜" },
 ] as const;
+// Slots shown in the single open detail panel — "終日" first since it's the default.
+const PANEL_SLOTS = [{ key: "allday", label: "終日" }, ...DETAIL_SLOTS] as const;
 const SLOT_LABEL: Record<string, string> = {
   am: "午前",
   pm: "午後",
@@ -168,26 +170,29 @@ export default function CalendarPoll({
     setBusy(false);
   }
 
-  // Cell tap = toggle the whole day as "allday" (the default). If the day
-  // already holds specific slots, tapping clears the day entirely.
+  // Cell tap = mark the day "allday" (the default) if not yet selected, and
+  // open its detail panel — only the tapped day's panel is ever shown, so
+  // picking more days doesn't pile up a growing list below the grid.
   async function onTapDate(iso: string) {
     if (busy || decided) return;
     const cur = mine.get(iso) ?? new Set<string>();
     if (cur.size === 0) {
       await applyToggles(iso, ["allday"], new Set(["allday"]));
-    } else if (cur.size === 1 && cur.has("allday")) {
-      await applyToggles(iso, ["allday"], null);
-    } else {
-      // Has specific slots: clear all present slots.
-      await applyToggles(iso, [...cur], null);
     }
+    setOpenDate(iso);
   }
 
-  // Detail chip (am/pm/night). Selecting a specific slot drops "allday" for
-  // that day; clearing the last slot leaves the day unselected.
-  async function onToggleDetail(iso: string, slot: string) {
+  // Panel slot select (終日/午前/午後/夜) for whichever date is open.
+  // Picking "allday" clears any specific slots; picking a specific slot drops
+  // "allday" and toggles that slot.
+  async function onSelectSlot(iso: string, slot: string) {
     if (busy || decided) return;
     const cur = mine.get(iso) ?? new Set<string>();
+    if (slot === "allday") {
+      if (cur.size === 1 && cur.has("allday")) return; // already allday-only
+      await applyToggles(iso, [...cur, "allday"], new Set(["allday"]));
+      return;
+    }
     const next = new Set(cur);
     const calls: string[] = [];
     if (next.has("allday")) {
@@ -197,7 +202,16 @@ export default function CalendarPoll({
     if (next.has(slot)) next.delete(slot);
     else next.add(slot);
     calls.push(slot);
-    await applyToggles(iso, calls, next);
+    await applyToggles(iso, calls, next.size > 0 ? next : null);
+  }
+
+  // Explicit "選択解除" — clears the date entirely and closes its panel.
+  async function onClearDate(iso: string) {
+    if (busy || decided) return;
+    const cur = mine.get(iso) ?? new Set<string>();
+    if (cur.size === 0) return;
+    await applyToggles(iso, [...cur], null);
+    setOpenDate(null);
   }
 
   const selectedDates = useMemo(
@@ -244,7 +258,7 @@ export default function CalendarPoll({
         📅 行ける日をタップ
       </p>
       <p className="mb-2 text-[11px] text-slate-400">
-        タップ＝終日で選択。時間帯は下の「詳細」から指定できます。
+        タップした日を終日で登録。時間帯を変えたい日はもう一度タップすると下に出ます。
       </p>
       <div className="grid grid-cols-7 gap-1.5">
         {WEEK.map((w) => (
@@ -283,72 +297,85 @@ export default function CalendarPoll({
         })}
       </div>
 
-      {/* Selected days with an optional per-day time-slot detail panel */}
+      {/* Compact overview chips — tap one to (re)open its detail panel below */}
       {selectedDates.length > 0 && !decided ? (
-        <div className="mt-3 space-y-1.5">
+        <div className="mt-3 flex flex-wrap gap-1.5">
           {selectedDates.map((iso) => {
             const d = days.find((x) => isoOf(x) === iso);
             const set = mine.get(iso) ?? new Set<string>();
             const isAllday = set.has("allday");
-            const isOpen = openDate === iso;
             const summary = isAllday
               ? "終日"
               : DETAIL_SLOTS.filter((s) => set.has(s.key))
                   .map((s) => s.label)
                   .join("・");
+            const isOpen = openDate === iso;
             return (
-              <div key={iso} className="rounded-xl bg-slate-50 p-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-slate-700">
-                    {d ? labelOf(d) : iso}
-                    <span className="ml-1.5 font-normal text-slate-400">
-                      {summary}
-                    </span>
-                  </span>
-                  <button
-                    disabled={busy}
-                    onClick={() => setOpenDate(isOpen ? null : iso)}
-                    className={`rounded-full px-2.5 py-1 text-[11px] font-bold transition ${
-                      isOpen
-                        ? "bg-[#06C755] text-white"
-                        : "bg-white text-[#06C755] ring-1 ring-[#06C755]/30 hover:bg-[#06C755]/10"
-                    }`}
-                  >
-                    詳細
-                  </button>
-                </div>
-                {isOpen ? (
-                  <div className="mt-2 grid grid-cols-3 gap-1.5">
-                    {DETAIL_SLOTS.map((s) => {
-                      const on = set.has(s.key);
-                      const c = bySlot.get(`${iso}|${s.key}`) ?? 0;
-                      return (
-                        <button
-                          key={s.key}
-                          disabled={busy}
-                          onClick={() => onToggleDetail(iso, s.key)}
-                          className={`rounded-lg px-1 py-1.5 text-xs font-bold transition ${
-                            on
-                              ? "bg-[#06C755] text-white"
-                              : "bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-100"
-                          }`}
-                        >
-                          {s.label}
-                          {c > 0 ? (
-                            <span className="ml-0.5 text-[10px] opacity-80">
-                              {c}
-                            </span>
-                          ) : null}
-                        </button>
-                      );
-                    })}
-                  </div>
-                ) : null}
-              </div>
+              <button
+                key={iso}
+                disabled={busy}
+                onClick={() => setOpenDate(isOpen ? null : iso)}
+                className={`rounded-full px-2.5 py-1 text-[11px] font-semibold transition ${
+                  isOpen
+                    ? "bg-[#06C755] text-white"
+                    : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                }`}
+              >
+                {d ? labelOf(d) : iso}
+                <span className="ml-1 font-normal opacity-80">{summary}</span>
+              </button>
             );
           })}
         </div>
       ) : null}
+
+      {/* Only the currently-open date's detail panel is ever shown — picking
+          more days never piles up a growing list. */}
+      {openDate && !decided
+        ? (() => {
+            const d = days.find((x) => isoOf(x) === openDate);
+            const set = mine.get(openDate) ?? new Set<string>();
+            return (
+              <div className="mt-2 rounded-xl bg-slate-50 p-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-slate-700">
+                    {d ? labelOf(d) : openDate}
+                  </span>
+                  <button
+                    disabled={busy}
+                    onClick={() => onClearDate(openDate)}
+                    className="text-[11px] font-semibold text-rose-400"
+                  >
+                    選択解除
+                  </button>
+                </div>
+                <div className="mt-2 grid grid-cols-4 gap-1.5">
+                  {PANEL_SLOTS.map((s) => {
+                    const on = set.has(s.key);
+                    const c = bySlot.get(`${openDate}|${s.key}`) ?? 0;
+                    return (
+                      <button
+                        key={s.key}
+                        disabled={busy}
+                        onClick={() => onSelectSlot(openDate, s.key)}
+                        className={`rounded-lg px-1 py-1.5 text-xs font-bold transition ${
+                          on
+                            ? "bg-[#06C755] text-white"
+                            : "bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-100"
+                        }`}
+                      >
+                        {s.label}
+                        {c > 0 ? (
+                          <span className="ml-0.5 text-[10px] opacity-80">{c}</span>
+                        ) : null}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })()
+        : null}
 
       <p className="mt-2.5 text-xs text-slate-500">
         回答 {respondents}/{members}
