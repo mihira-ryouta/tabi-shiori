@@ -31,17 +31,14 @@ export default function PlaceInfoCard({ card }: { card: PlaceCard }) {
             <span className="text-slate-700">{card.hours}</span>
           </p>
         ) : null}
-        {card.location ? (
-          <p className="mt-1.5 flex items-start gap-1 text-[11px] text-slate-400">
-            <span>📍</span>
-            <span className="break-words">{card.location}</span>
-          </p>
-        ) : null}
       </div>
 
-      {card.disclaimer ? (
-        <p className="bg-slate-50 px-3.5 py-1.5 text-[10px] leading-snug text-slate-400">
-          {card.disclaimer}
+      {typeof card.totalSoFarYen === "number" ? (
+        <p className="flex items-baseline justify-between bg-slate-50 px-3.5 py-1.5 text-[11px] text-slate-500">
+          <span>ここまでの合計目安</span>
+          <span className="font-bold text-slate-600">
+            1人 ¥{card.totalSoFarYen.toLocaleString()}
+          </span>
         </p>
       ) : null}
     </div>

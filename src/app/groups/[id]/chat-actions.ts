@@ -6,7 +6,9 @@ import { localJudge } from "@/lib/local-llm";
 import { syncDecisions } from "@/lib/decisions";
 import { runFacilitator } from "@/lib/facilitator-rules";
 import { extractHeuristic, geminiGate } from "@/lib/extract";
-import { placeCard } from "@/lib/shiori-ai";
+import { placeCard, type PlaceCard } from "@/lib/shiori-ai";
+import { haversineKm } from "@/lib/geo";
+import { firstUrl, fetchLinkPreview } from "@/lib/link-preview";
 
 /**
  * Runs after a human posts a chat message. しおりAI is an INFORMATION ORGANIZER,
@@ -25,21 +27,52 @@ export async function onChatMessage(groupId: string, text: string) {
   } = await supabase.auth.getUser();
   if (!user) return;
 
+  // Pasted link (TikTok/YouTube/etc.) → pull its title/caption so the AI can
+  // read what's actually in the video instead of ignoring a bare URL.
+  let effectiveText = text;
+  const url = firstUrl(text);
+  if (url) {
+    const preview = await fetchLinkPreview(url);
+    const extra = [preview?.title, preview?.description].filter(Boolean).join(" ");
+    if (extra) {
+      effectiveText = `${text}\n${extra}`;
+      // Persist the enrichment so future extraction passes over chat history
+      // (which re-read from the DB) also see it, not just this turn.
+      const admin = createAdminClient();
+      const { data: lastMsg } = await admin
+        .from("messages")
+        .select("id")
+        .eq("group_id", groupId)
+        .eq("user_id", user.id)
+        .eq("content", text)
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (lastMsg) {
+        await admin
+          .from("messages")
+          .update({ content: effectiveText })
+          .eq("id", lastMsg.id);
+      }
+    }
+  }
+
   // One judge pass (local LLM free in dev → cheap Gemini in prod → heuristic):
   //   actionable = is this trip-relevant?   preference = speaker's travel style
   let actionable = false;
   let preference: string | null = null;
-  const local = await localJudge(text);
+  const local = await localJudge(effectiveText);
   if (local) {
     actionable = local.actionable;
     preference = local.preference;
   } else {
-    const g = await geminiGate(text);
+    const g = await geminiGate(effectiveText);
     if (g) {
       actionable = g.actionable;
       preference = g.preference;
     } else {
-      actionable = extractHeuristic([{ speaker: "", content: text }]).length > 0;
+      actionable =
+        extractHeuristic([{ speaker: "", content: effectiveText }]).length > 0;
     }
   }
 
@@ -114,10 +147,13 @@ type PlaceMeta = {
   priceLevel?: string;
 };
 
+const SAME_PLACE_KM = 0.15; // within ~150m → treat as the same real-world spot
+
 /**
  * For each place candidate that actually exists on the map (has geocoded
  * coordinates) and hasn't been carded yet, post ONE concise info card. Deduped
- * by place name so a candidate is carded once.
+ * by place name AND by geocoded proximity, so re-wording the same spot (e.g.
+ * "二郎系ラーメン" → "二郎 本店" → "ラーメン二郎 本店") doesn't post 3 cards.
  */
 async function postPlaceCards(
   supabase: Awaited<ReturnType<typeof createClient>>,
@@ -136,25 +172,44 @@ async function postPlaceCards(
     .select("label, meta")
     .in("item_id", placeItemIds);
 
-  // Names already carded (from AI messages that carry a place card).
+  // Prior cards (from AI messages that carry a place card): used for name dedup,
+  // geo-proximity dedup, and the running per-person total.
   const { data: carded } = await supabase
     .from("messages")
     .select("card")
     .eq("group_id", groupId)
     .eq("is_ai", true)
     .not("card", "is", null);
-  const done = new Set(
-    (carded ?? [])
-      .map((m) => (m.card as { name?: string } | null)?.name)
-      .filter(Boolean),
-  );
+  const priorCards = (carded ?? [])
+    .map((m) => m.card as PlaceCard | null)
+    .filter((c): c is PlaceCard => !!c);
+  const done = new Set(priorCards.map((c) => c.name).filter(Boolean));
+  const cardedCoords = priorCards
+    .map((c) => {
+      const opt = (options ?? []).find((o) => o.label === c.name);
+      const meta = (opt?.meta ?? {}) as PlaceMeta;
+      return typeof meta.lat === "number" && typeof meta.lng === "number"
+        ? { lat: meta.lat, lng: meta.lng }
+        : null;
+    })
+    .filter((c): c is { lat: number; lng: number } => !!c);
+  let totalSoFarYen = priorCards.reduce((s, c) => s + (c.perPersonYen ?? 0), 0);
 
   const admin = createAdminClient();
   let posted = 0;
   for (const o of options ?? []) {
     if (posted >= 3) break; // don't flood the chat in one turn
     const meta = (o.meta ?? {}) as PlaceMeta;
-    if (typeof meta.lat !== "number" || done.has(o.label)) continue; // unverified / already carded
+    if (typeof meta.lat !== "number" || typeof meta.lng !== "number" || done.has(o.label))
+      continue; // unverified / already carded
+    const coord = { lat: meta.lat, lng: meta.lng };
+    const isSameSpotAsBefore = cardedCoords.some(
+      (c) => haversineKm(c, coord) < SAME_PLACE_KM,
+    );
+    if (isSameSpotAsBefore) {
+      done.add(o.label); // don't re-check this label again either
+      continue;
+    }
     const card = await placeCard({
       name: o.label,
       address: meta.address,
@@ -162,6 +217,8 @@ async function postPlaceCards(
       priceLevel: meta.priceLevel,
     });
     if (!card) continue;
+    totalSoFarYen += card.perPersonYen ?? 0;
+    card.totalSoFarYen = totalSoFarYen;
     await admin.from("messages").insert({
       group_id: groupId,
       user_id: null,
@@ -170,6 +227,7 @@ async function postPlaceCards(
       card,
     });
     done.add(o.label);
+    cardedCoords.push(coord);
     posted++;
   }
 }

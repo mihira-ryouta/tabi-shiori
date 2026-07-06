@@ -62,6 +62,19 @@ export default function ChatRoom({
             );
           },
         )
+        .on(
+          "postgres_changes",
+          {
+            event: "UPDATE",
+            schema: "public",
+            table: "messages",
+            filter: `group_id=eq.${groupId}`,
+          },
+          (payload) => {
+            const m = payload.new as ChatMessage;
+            setMessages((prev) => prev.map((x) => (x.id === m.id ? m : x)));
+          },
+        )
         .subscribe();
     })();
 

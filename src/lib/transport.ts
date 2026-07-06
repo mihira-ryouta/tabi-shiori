@@ -103,28 +103,37 @@ function nearestNeighbourOrder<T extends Coord>(points: T[], start: Coord): T[] 
 export async function planTrain(
   members: PlanMember[],
   mentioned: StationInfo[],
+  destination?: Coord | null,
 ): Promise<TrainPlan | null> {
   if (members.length === 0) return null;
   const c = centroid(members);
+  // Bias the search point toward the destination too, so candidate hub
+  // stations aren't pulled only from members' home-side of the map.
+  const searchPoint = destination
+    ? { lat: c.lat * 0.5 + destination.lat * 0.5, lng: c.lng * 0.5 + destination.lng * 0.5 }
+    : c;
 
-  const ranked = await rankedStations(c.lat, c.lng);
+  const ranked = await rankedStations(searchPoint.lat, searchPoint.lng);
   // Candidate pool: conversation-mentioned stations + ranked hubs near centroid.
   const pool: RankedStation[] = [
     ...mentioned.map((m) => ({ ...m })),
     ...ranked,
   ];
   if (pool.length === 0) {
-    const fallback = await nearestStationTo(c.lat, c.lng);
+    const fallback = await nearestStationTo(searchPoint.lat, searchPoint.lng);
     if (!fallback) return null;
     pool.push(fallback);
   }
 
-  // Score: developed (ratingCount) minus a distance penalty from the centroid.
+  // Score: developed (ratingCount) minus distance penalties from both the
+  // members' centroid (fairness) and the decided destination (usefulness —
+  // a "fair" station is pointless if it's far from where the group is going).
   const scored = pool.map((s) => {
     const dev = Math.log10((s.ratingCount ?? 0) + 10); // 1..~5
     const distPenalty = haversineKm(c, s) / 5; // ~0.2 per km
+    const destPenalty = destination ? haversineKm(destination, s) / 2.5 : 0; // ~0.4 per km, dominant when set
     const mentionedBonus = mentioned.some((m) => m.name === s.name) ? 1.5 : 0;
-    return { s, score: dev - distPenalty + mentionedBonus };
+    return { s, score: dev - distPenalty - destPenalty + mentionedBonus };
   });
   scored.sort((a, b) => b.score - a.score);
   const best = scored[0].s;
@@ -144,7 +153,9 @@ export async function planTrain(
     alternatives: scored.slice(1, 4).map((x) => x.s.name),
     reason: mentionedHit
       ? "会話で出た駅で、みんなの中心にも近い集合駅です。"
-      : "みんなの最寄駅の中心に近く、栄えていて遊びやすい駅です。",
+      : destination
+        ? "みんなの最寄駅の中心と目的地の両方に近い、栄えた集合駅です。"
+        : "みんなの最寄駅の中心に近く、栄えていて遊びやすい駅です。",
   };
 }
 
