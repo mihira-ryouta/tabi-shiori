@@ -49,7 +49,15 @@ export async function saveOnboarding(formData: FormData) {
     patch.nearest_station_lng = pickedLng;
   }
 
-  await supabase.from("profiles").update(patch).eq("id", user.id);
+  // Upsert (not update): the auth trigger normally creates the profiles row,
+  // but if it's missing for any reason, a plain update() silently affects 0
+  // rows and the nickname never gets saved.
+  const { error } = await supabase
+    .from("profiles")
+    .upsert({ id: user.id, ...patch });
+  if (error) {
+    redirect("/onboarding?error=" + encodeURIComponent(error.message));
+  }
 
   revalidatePath("/", "layout");
   redirect("/groups");
