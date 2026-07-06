@@ -25,7 +25,7 @@ export default async function ChatPage({
 
   const { data: messages } = await supabase
     .from("messages")
-    .select("id, user_id, content, created_at, is_ai, poll_item_id, card")
+    .select("id, user_id, content, created_at, is_ai, poll_item_id, card, image_url")
     .eq("group_id", id)
     .order("created_at", { ascending: true })
     .limit(200);

@@ -3,6 +3,7 @@
 
 export type GeoPoint = { lat: number; lng: number; address?: string };
 export type PlaceInfo = GeoPoint & {
+  name?: string; // the place actually matched (for verifying against a candidate name)
   rating?: number;
   priceLevel?: string;
 };
@@ -21,7 +22,7 @@ export async function placeInfo(query: string): Promise<PlaceInfo | null> {
         "Content-Type": "application/json",
         "X-Goog-Api-Key": key,
         "X-Goog-FieldMask":
-          "places.location,places.formattedAddress,places.rating,places.priceLevel",
+          "places.displayName,places.location,places.formattedAddress,places.rating,places.priceLevel",
       },
       body: JSON.stringify({
         textQuery: query,
@@ -33,6 +34,7 @@ export async function placeInfo(query: string): Promise<PlaceInfo | null> {
     if (!res.ok) return null;
     const data = (await res.json()) as {
       places?: {
+        displayName?: { text?: string };
         location?: { latitude: number; longitude: number };
         formattedAddress?: string;
         rating?: number;
@@ -45,12 +47,28 @@ export async function placeInfo(query: string): Promise<PlaceInfo | null> {
       lat: p.location.latitude,
       lng: p.location.longitude,
       address: p.formattedAddress,
+      name: p.displayName?.text,
       rating: p.rating,
       priceLevel: p.priceLevel,
     };
   } catch {
     return null;
   }
+}
+
+/**
+ * Loose sanity check that two place names plausibly refer to the same spot —
+ * used to catch a Text Search top-hit that drifted from what was actually
+ * identified (e.g. a same-named branch in a different city). Not a precise
+ * match; only meant to block obviously unrelated results.
+ */
+export function placesMatch(a: string, b: string): boolean {
+  const norm = (s: string) =>
+    s.replace(/[\s　・,、。!！?？'"()（）\-ー]/g, "").toLowerCase();
+  const na = norm(a);
+  const nb = norm(b);
+  if (!na || !nb) return false;
+  return na.includes(nb) || nb.includes(na);
 }
 
 function serverKey(): string | null {

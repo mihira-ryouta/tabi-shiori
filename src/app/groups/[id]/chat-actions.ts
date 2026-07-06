@@ -3,12 +3,13 @@
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { localJudge } from "@/lib/local-llm";
-import { syncDecisions } from "@/lib/decisions";
+import { syncDecisions, persistDecisionItems } from "@/lib/decisions";
 import { runFacilitator } from "@/lib/facilitator-rules";
 import { extractHeuristic, geminiGate } from "@/lib/extract";
 import { placeCard, type PlaceCard } from "@/lib/shiori-ai";
-import { haversineKm } from "@/lib/geo";
+import { haversineKm, placeInfo, placesMatch } from "@/lib/geo";
 import { firstUrl, fetchLinkPreview } from "@/lib/link-preview";
+import { identifyPlaceFromText, identifyPlaceFromImage } from "@/lib/identify";
 
 /**
  * Runs after a human posts a chat message. しおりAI is an INFORMATION ORGANIZER,
@@ -27,33 +28,19 @@ export async function onChatMessage(groupId: string, text: string) {
   } = await supabase.auth.getUser();
   if (!user) return;
 
-  // Pasted link (TikTok/YouTube/etc.) → pull its title/caption so the AI can
-  // read what's actually in the video instead of ignoring a bare URL.
-  let effectiveText = text;
+  // Pasted link (TikTok/YouTube/etc.) → independent of the normal chit-chat
+  // gate below, try to confidently identify ONE specific real place from its
+  // title/caption and card it. Silent no-op if the link can't be read or the
+  // place can't be identified with confidence (see [[identify]]).
   const url = firstUrl(text);
   if (url) {
-    const preview = await fetchLinkPreview(url);
-    const extra = [preview?.title, preview?.description].filter(Boolean).join(" ");
-    if (extra) {
-      effectiveText = `${text}\n${extra}`;
-      // Persist the enrichment so future extraction passes over chat history
-      // (which re-read from the DB) also see it, not just this turn.
-      const admin = createAdminClient();
-      const { data: lastMsg } = await admin
-        .from("messages")
-        .select("id")
-        .eq("group_id", groupId)
-        .eq("user_id", user.id)
-        .eq("content", text)
-        .order("created_at", { ascending: false })
-        .limit(1)
-        .maybeSingle();
-      if (lastMsg) {
-        await admin
-          .from("messages")
-          .update({ content: effectiveText })
-          .eq("id", lastMsg.id);
-      }
+    try {
+      const preview = await fetchLinkPreview(url);
+      const evidence = [preview?.title, preview?.description].filter(Boolean).join(" / ");
+      const id = evidence ? await identifyPlaceFromText(evidence) : null;
+      if (id) await verifyAndCardPlace(supabase, groupId, id.name);
+    } catch (e) {
+      console.error("[link-place] failed:", e);
     }
   }
 
@@ -61,18 +48,17 @@ export async function onChatMessage(groupId: string, text: string) {
   //   actionable = is this trip-relevant?   preference = speaker's travel style
   let actionable = false;
   let preference: string | null = null;
-  const local = await localJudge(effectiveText);
+  const local = await localJudge(text);
   if (local) {
     actionable = local.actionable;
     preference = local.preference;
   } else {
-    const g = await geminiGate(effectiveText);
+    const g = await geminiGate(text);
     if (g) {
       actionable = g.actionable;
       preference = g.preference;
     } else {
-      actionable =
-        extractHeuristic([{ speaker: "", content: effectiveText }]).length > 0;
+      actionable = extractHeuristic([{ speaker: "", content: text }]).length > 0;
     }
   }
 
@@ -96,6 +82,72 @@ export async function onChatMessage(groupId: string, text: string) {
   } catch (e) {
     console.error("[onChatMessage] organize failed:", e);
   }
+}
+
+/**
+ * Runs after a human posts a photo in chat. If a specific real place can be
+ * confidently identified from the photo (signage/logo/landmark — see
+ * [[identify]]), post its info card. Otherwise stays completely silent: a
+ * wrong-place card is the one outcome to avoid, so "no reaction" is the safe
+ * default whenever the photo is ambiguous.
+ */
+export async function onChatImage(groupId: string, imageUrl: string) {
+  if (!groupId || !imageUrl) return;
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return;
+
+  try {
+    const id = await identifyPlaceFromImage(imageUrl);
+    if (!id) return;
+    await verifyAndCardPlace(supabase, groupId, id.name);
+  } catch (e) {
+    console.error("[onChatImage] failed:", e);
+  }
+}
+
+/**
+ * Take an AI-identified place name (from a link or photo — never typed by a
+ * human), re-verify it against the real map, and only then let it into the
+ * normal decision/card pipeline. Guards against the identification step and
+ * the geocoder each independently drifting onto the wrong place.
+ */
+async function verifyAndCardPlace(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  groupId: string,
+  candidateName: string,
+) {
+  const info = await placeInfo(candidateName);
+  if (!info) return; // couldn't verify it exists on the map → stay silent
+  if (info.name && !placesMatch(candidateName, info.name)) return; // geocoder drifted to a different place → stay silent
+
+  await persistDecisionItems(
+    supabase,
+    groupId,
+    [
+      {
+        type: "place",
+        title: "行き先",
+        options: [
+          {
+            label: candidateName,
+            meta: {
+              lat: info.lat,
+              lng: info.lng,
+              address: info.address,
+              rating: info.rating,
+              priceLevel: info.priceLevel,
+            },
+          },
+        ],
+      },
+    ],
+    "auto",
+  );
+  await postPlaceCards(supabase, groupId);
 }
 
 const TRANSPORT_RE = /(電車|車|レンタカー|新幹線|バス|運転|移動手段|ドライブ)/;
