@@ -1,0 +1,14 @@
+# Files not uploaded as Cloud Build source context.
+# NOTE: patterns are gitignore-style — anchor top-level-only dirs with a
+# leading slash so they don't also match nested paths like src/lib/supabase.
+.git
+.gitignore
+.claude
+node_modules
+.next
+/supabase
+/scripts
+.env
+.env.local
+.env.*.local
+*.log

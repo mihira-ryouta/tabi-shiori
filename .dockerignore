@@ -1,0 +1,13 @@
+node_modules
+.next
+.git
+.gitignore
+supabase
+scripts
+.env
+.env.local
+.env.*.local
+*.log
+Dockerfile
+.dockerignore
+README.md

@@ -19,8 +19,25 @@
   }
 }
 
+/* Legibility baseline — bump the root so all rem-based text scales up,
+   and give comfortable line-height across the app (LINE-like readability). */
+:root {
+  font-size: 17px;
+}
+
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family:
+    "Hiragino Kaku Gothic ProN", "Hiragino Sans", Meiryo, system-ui,
+    -apple-system, "Segoe UI", Arial, sans-serif;
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+/* Comfortable minimum tap target for interactive controls. */
+button,
+a {
+  -webkit-tap-highlight-color: transparent;
 }

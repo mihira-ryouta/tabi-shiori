@@ -1,65 +1,89 @@
-import Image from "next/image";
+import Link from "next/link";
+import { redirect } from "next/navigation";
+import { createClient } from "@/lib/supabase/server";
+import BottomNav from "@/components/BottomNav";
+import AppHeader from "@/components/AppHeader";
 
-export default function Home() {
+export default async function Home() {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) redirect("/login");
+
+  const { data: profile } = await supabase
+    .from("profiles")
+    .select("display_name, age_band")
+    .eq("id", user.id)
+    .single();
+
+  // First-time users complete onboarding (age etc.) before entering the app.
+  if (!profile?.age_band) redirect("/onboarding");
+
+  const { data: groups } = await supabase
+    .from("trip_groups")
+    .select("id")
+    .limit(1);
+
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the page.tsx file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
+    <div className="mx-auto min-h-screen max-w-md bg-[#f7f8fa] pb-20">
+      <AppHeader title="ホーム" />
+
+      <div className="p-4">
+        <div className="rounded-2xl bg-white p-5 shadow-sm">
+          <div className="flex items-center gap-3">
+            <div className="flex h-12 w-12 items-center justify-center rounded-full bg-[#06C755] text-lg font-bold text-white">
+              {(profile?.display_name || user.email || "?").charAt(0)}
+            </div>
+            <div>
+              <p className="text-xs text-slate-400">ようこそ</p>
+              <p className="font-semibold text-slate-800">
+                {profile?.display_name || user.email}
+                {profile?.age_band ? (
+                  <span className="ml-2 text-xs font-normal text-slate-400">
+                    {profile.age_band}
+                  </span>
+                ) : null}
+              </p>
+            </div>
+          </div>
         </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
+
+        <div className="mt-4 grid grid-cols-1 gap-3">
+          <Link
+            href="/groups"
+            className="flex items-center justify-between rounded-2xl bg-white p-4 shadow-sm"
           >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={16}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
+            <span className="flex items-center gap-3">
+              <span className="text-2xl">💬</span>
+              <span>
+                <span className="block font-semibold text-slate-800">
+                  トーク
+                </span>
+                <span className="block text-xs text-slate-400">
+                  {groups && groups.length > 0
+                    ? "旅グループで相談を始める"
+                    : "最初の旅グループを作る"}
+                </span>
+              </span>
+            </span>
+            <span className="text-slate-300">›</span>
+          </Link>
+
+          <Link
+            href="/profile"
+            className="flex items-center justify-between rounded-2xl bg-white p-4 shadow-sm"
           >
-            Documentation
-          </a>
+            <span className="flex items-center gap-3">
+              <span className="text-2xl">👤</span>
+              <span className="font-semibold text-slate-800">プロフィール</span>
+            </span>
+            <span className="text-slate-300">›</span>
+          </Link>
         </div>
-      </main>
+      </div>
+
+      <BottomNav />
     </div>
   );
 }
