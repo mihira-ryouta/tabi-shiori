@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, useTransition } from "react";
+import Link from "next/link";
 import {
   searchUsers,
   addFriend,
@@ -94,7 +95,7 @@ export default function FriendManager({
           className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm outline-none focus:border-[#06C755] focus:bg-white"
         />
         {q.trim() ? (
-          <div className="mt-2 space-y-1">
+          <div className="mt-2 max-h-64 space-y-1 overflow-y-auto">
             {searching ? (
               <p className="px-1 py-2 text-xs text-slate-400">検索中…</p>
             ) : results.length === 0 ? (
@@ -109,15 +110,20 @@ export default function FriendManager({
                     key={r.id}
                     className="flex items-center gap-3 rounded-xl bg-slate-50 px-2.5 py-2"
                   >
-                    <Avatar f={r} />
-                    <span className="min-w-0 flex-1 truncate text-sm text-slate-700">
-                      {r.display_name || "名無し"}
-                    </span>
+                    <Link
+                      href={`/profile/${r.id}`}
+                      className="flex min-w-0 flex-1 items-center gap-3"
+                    >
+                      <Avatar f={r} />
+                      <span className="min-w-0 flex-1 truncate text-sm text-slate-700">
+                        {r.display_name || "名無し"}
+                      </span>
+                    </Link>
                     <button
                       type="button"
                       disabled={already || pending}
                       onClick={() => handleAdd(r)}
-                      className="shrink-0 rounded-lg bg-[#06C755] px-3 py-1.5 text-xs font-bold text-white disabled:bg-slate-300"
+                      className="shrink-0 rounded-lg bg-[#06C755] px-3 py-1.5 text-xs font-bold text-white disabled:bg-slate-200 disabled:text-slate-500"
                     >
                       {already ? "追加済み" : "追加"}
                     </button>
@@ -130,7 +136,7 @@ export default function FriendManager({
       </div>
 
       {/* Current friends */}
-      <div className="mt-4 space-y-1">
+      <div className="mt-4 max-h-80 space-y-1 overflow-y-auto">
         {friends.length === 0 ? (
           <p className="px-1 py-2 text-xs text-slate-400">
             まだフレンドがいません。上の検索から追加できます。
@@ -141,10 +147,15 @@ export default function FriendManager({
               key={f.id}
               className="flex items-center gap-3 rounded-xl px-1 py-1.5"
             >
-              <Avatar f={f} />
-              <span className="min-w-0 flex-1 truncate text-sm text-slate-700">
-                {f.display_name || "名無し"}
-              </span>
+              <Link
+                href={`/profile/${f.id}`}
+                className="flex min-w-0 flex-1 items-center gap-3"
+              >
+                <Avatar f={f} />
+                <span className="min-w-0 flex-1 truncate text-sm text-slate-700">
+                  {f.display_name || "名無し"}
+                </span>
+              </Link>
               <button
                 type="button"
                 disabled={pending}

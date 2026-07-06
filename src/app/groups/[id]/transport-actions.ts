@@ -112,7 +112,8 @@ export async function setTransport(formData: FormData) {
 
   let plan = null;
   if (mode === "train") {
-    plan = await planTrain(members, await mentionedStations(supabase, groupId));
+    const dest = await destinationCoord(supabase, groupId);
+    plan = await planTrain(members, await mentionedStations(supabase, groupId), dest);
   } else if (mode === "car") {
     const dest = await destinationCoord(supabase, groupId);
     plan = await planCar(

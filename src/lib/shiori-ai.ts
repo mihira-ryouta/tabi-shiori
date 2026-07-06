@@ -6,11 +6,11 @@ export type PlaceCard = {
   kind: "place_info";
   name: string;
   emoji?: string;
-  location: string; // real, geocoded address (proof it exists on the map)
-  perPerson?: string; // 1人あたりの目安金額 — the headline number
+  perPerson?: string; // 1人あたりの目安金額(表示用) — the headline number
+  perPersonYen?: number; // 同じ金額の円換算(合計目安の計算用)
   hours?: string;
   oneLine: string; // one short highlight
-  disclaimer?: string;
+  totalSoFarYen?: number; // ここまで出た候補の合計目安(1人あたり、呼び出し側が付与)
 };
 
 function geminiConfig():
@@ -44,7 +44,6 @@ export async function placeCard(place: {
   const base: PlaceCard = {
     kind: "place_info",
     name: place.name,
-    location: place.address || "",
     oneLine: "",
   };
   if (!cfg) return null;
@@ -63,21 +62,21 @@ export async function placeCard(place: {
         systemInstruction:
           "旅行の場所候補について、簡潔な情報カードを作る。雑談や前置きは一切しない。" +
           "perPerson には『1人あたりの目安金額』を必ず短く入れる(例:『大人 約600円』『無料』『1人 3,000〜5,000円』)。" +
+          "perPersonYen には perPerson と同じ金額を円の整数目安で入れる(例:『無料』→0、『1人 3,000〜5,000円』→4000のように幅の中間値)。" +
           "hours は営業時間(分かる範囲、無ければ省略)。" +
           "oneLine はその場所の魅力を20文字前後で1つだけ。emoji はその場所に合う絵文字1つ。" +
-          "全体で読むのに5秒で済む短さにする。料金・時間は一般的な目安で、disclaimer に" +
-          "『料金・時間はAIの目安です。最新は公式でご確認ください』と入れる。",
+          "全体で読むのに5秒で済む短さにする。",
         responseMimeType: "application/json",
         responseSchema: {
           type: Type.OBJECT,
           properties: {
             emoji: { type: Type.STRING, nullable: true },
             perPerson: { type: Type.STRING },
+            perPersonYen: { type: Type.INTEGER },
             hours: { type: Type.STRING, nullable: true },
             oneLine: { type: Type.STRING },
-            disclaimer: { type: Type.STRING, nullable: true },
           },
-          required: ["perPerson", "oneLine"],
+          required: ["perPerson", "perPersonYen", "oneLine"],
         },
       },
     });
@@ -88,9 +87,9 @@ export async function placeCard(place: {
       ...base,
       emoji: p.emoji || "📍",
       perPerson: p.perPerson,
+      perPersonYen: typeof p.perPersonYen === "number" ? p.perPersonYen : undefined,
       hours: p.hours || undefined,
       oneLine: p.oneLine || "",
-      disclaimer: p.disclaimer || "料金・時間はAIの目安です。最新は公式でご確認ください。",
     };
   } catch (e) {
     console.error("[placeCard] failed:", e);

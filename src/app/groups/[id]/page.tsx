@@ -254,23 +254,28 @@ export default async function GroupDetailPage({
               const tags = prefsByUser.get(m.user_id) ?? [];
               return (
                 <li key={m.user_id} className="flex items-start gap-2.5 py-1">
-                  {p?.avatar_url ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img
-                      src={p.avatar_url}
-                      alt=""
-                      className="h-9 w-9 shrink-0 rounded-full object-cover"
-                    />
-                  ) : (
-                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-slate-200 text-base font-bold text-slate-600">
-                      {(p?.display_name || "?").charAt(0)}
-                    </span>
-                  )}
+                  <Link href={`/profile/${m.user_id}`} className="shrink-0">
+                    {p?.avatar_url ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={p.avatar_url}
+                        alt=""
+                        className="h-9 w-9 rounded-full object-cover"
+                      />
+                    ) : (
+                      <span className="flex h-9 w-9 items-center justify-center rounded-full bg-slate-200 text-base font-bold text-slate-600">
+                        {(p?.display_name || "?").charAt(0)}
+                      </span>
+                    )}
+                  </Link>
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2">
-                      <span className="text-sm font-medium text-slate-800">
+                      <Link
+                        href={`/profile/${m.user_id}`}
+                        className="text-sm font-medium text-slate-800 hover:underline"
+                      >
                         {p?.display_name || "（名前未設定）"}
-                      </span>
+                      </Link>
                       {m.role === "owner" ? (
                         <span className="rounded bg-[#06C755]/10 px-1.5 py-0.5 text-[11px] text-[#06C755]">
                           幹事
