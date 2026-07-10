@@ -3,6 +3,7 @@
 
 export type GeoPoint = { lat: number; lng: number; address?: string };
 export type PlaceInfo = GeoPoint & {
+  placeId?: string;
   name?: string; // the place actually matched (for verifying against a candidate name)
   rating?: number;
   priceLevel?: string;
@@ -22,7 +23,7 @@ export async function placeInfo(query: string): Promise<PlaceInfo | null> {
         "Content-Type": "application/json",
         "X-Goog-Api-Key": key,
         "X-Goog-FieldMask":
-          "places.displayName,places.location,places.formattedAddress,places.rating,places.priceLevel",
+          "places.id,places.displayName,places.location,places.formattedAddress,places.rating,places.priceLevel",
       },
       body: JSON.stringify({
         textQuery: query,
@@ -34,6 +35,7 @@ export async function placeInfo(query: string): Promise<PlaceInfo | null> {
     if (!res.ok) return null;
     const data = (await res.json()) as {
       places?: {
+        id?: string;
         displayName?: { text?: string };
         location?: { latitude: number; longitude: number };
         formattedAddress?: string;
@@ -47,6 +49,7 @@ export async function placeInfo(query: string): Promise<PlaceInfo | null> {
       lat: p.location.latitude,
       lng: p.location.longitude,
       address: p.formattedAddress,
+      placeId: p.id,
       name: p.displayName?.text,
       rating: p.rating,
       priceLevel: p.priceLevel,

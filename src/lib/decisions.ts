@@ -64,6 +64,7 @@ export async function persistDecisionItems(
             lat: info.lat,
             lng: info.lng,
             address: info.address,
+            placeId: info.placeId,
           };
           if ("rating" in info && info.rating != null) extra.rating = info.rating;
           if ("priceLevel" in info && info.priceLevel)

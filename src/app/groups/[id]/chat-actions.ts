@@ -122,7 +122,8 @@ async function verifyAndCardPlace(
 ) {
   const info = await placeInfo(candidateName);
   if (!info) return; // couldn't verify it exists on the map → stay silent
-  if (info.name && !placesMatch(candidateName, info.name)) return; // geocoder drifted to a different place → stay silent
+  if (!info.placeId && info.name && !placesMatch(candidateName, info.name))
+    return; // fallback only: name drifted to a different place → stay silent
 
   await persistDecisionItems(
     supabase,
@@ -138,6 +139,7 @@ async function verifyAndCardPlace(
               lat: info.lat,
               lng: info.lng,
               address: info.address,
+              placeId: info.placeId,
               rating: info.rating,
               priceLevel: info.priceLevel,
             },
@@ -195,17 +197,18 @@ type PlaceMeta = {
   lat?: number;
   lng?: number;
   address?: string;
+  placeId?: string;
   rating?: number;
   priceLevel?: string;
 };
 
-const SAME_PLACE_KM = 0.15; // within ~150m → treat as the same real-world spot
+const SAME_PLACE_KM = 0.15; // legacy fallback only: within ~150m when placeId is unavailable
 
 /**
  * For each place candidate that actually exists on the map (has geocoded
  * coordinates) and hasn't been carded yet, post ONE concise info card. Deduped
- * by place name AND by geocoded proximity, so re-wording the same spot (e.g.
- * "二郎系ラーメン" → "二郎 本店" → "ラーメン二郎 本店") doesn't post 3 cards.
+ * by placeId first; geocoded proximity is only a fallback for legacy rows that
+ * still lack placeId, so re-wording the same spot doesn't post 3 cards.
  */
 async function postPlaceCards(
   supabase: Awaited<ReturnType<typeof createClient>>,
@@ -236,15 +239,16 @@ async function postPlaceCards(
     .map((m) => m.card as PlaceCard | null)
     .filter((c): c is PlaceCard => !!c);
   const done = new Set(priorCards.map((c) => c.name).filter(Boolean));
-  const cardedCoords = priorCards
-    .map((c) => {
-      const opt = (options ?? []).find((o) => o.label === c.name);
-      const meta = (opt?.meta ?? {}) as PlaceMeta;
-      return typeof meta.lat === "number" && typeof meta.lng === "number"
-        ? { lat: meta.lat, lng: meta.lng }
-        : null;
-    })
-    .filter((c): c is { lat: number; lng: number } => !!c);
+  const cardedPlaceIds = new Set<string>();
+  const legacyCardedCoords: { lat: number; lng: number }[] = [];
+  for (const c of priorCards) {
+    const opt = (options ?? []).find((o) => o.label === c.name);
+    const meta = (opt?.meta ?? {}) as PlaceMeta;
+    if (meta.placeId) cardedPlaceIds.add(meta.placeId);
+    if (!meta.placeId && typeof meta.lat === "number" && typeof meta.lng === "number") {
+      legacyCardedCoords.push({ lat: meta.lat, lng: meta.lng });
+    }
+  }
   let totalSoFarYen = priorCards.reduce((s, c) => s + (c.perPersonYen ?? 0), 0);
 
   const admin = createAdminClient();
@@ -255,9 +259,10 @@ async function postPlaceCards(
     if (typeof meta.lat !== "number" || typeof meta.lng !== "number" || done.has(o.label))
       continue; // unverified / already carded
     const coord = { lat: meta.lat, lng: meta.lng };
-    const isSameSpotAsBefore = cardedCoords.some(
-      (c) => haversineKm(c, coord) < SAME_PLACE_KM,
-    );
+    const isSameSpotAsBefore =
+      !!meta.placeId && cardedPlaceIds.has(meta.placeId)
+        ? true
+        : legacyCardedCoords.some((c) => haversineKm(c, coord) < SAME_PLACE_KM);
     if (isSameSpotAsBefore) {
       done.add(o.label); // don't re-check this label again either
       continue;
@@ -279,7 +284,8 @@ async function postPlaceCards(
       card,
     });
     done.add(o.label);
-    cardedCoords.push(coord);
+    if (meta.placeId) cardedPlaceIds.add(meta.placeId);
+    else legacyCardedCoords.push(coord);
     posted++;
   }
 }
